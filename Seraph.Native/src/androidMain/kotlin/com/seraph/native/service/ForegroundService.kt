@@ -34,6 +34,7 @@ import com.seraph.native.sync.SyncLoopRunner
 import com.seraph.native.sync.SyncRunner
 import com.seraph.native.sync.SyncState
 import com.seraph.native.sync.WorkOrchestrator
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -146,7 +147,14 @@ class ForegroundService : Service() {
         }
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // An exception escaping a coroutine launched here would end the whole app; log it and
+    // keep the service running instead.
+    private val scope =
+        CoroutineScope(
+            SupervisorJob() +
+                Dispatchers.Main +
+                CoroutineExceptionHandler { _, e -> log.e(e) { "Uncaught error in service coroutine" } },
+        )
 
     private lateinit var notifications: ServiceNotificationManager
     private lateinit var notificationChannel: AndroidNotificationChannel
@@ -296,6 +304,7 @@ class ForegroundService : Service() {
                 },
                 onConnected = { _, _ -> onConnected() },
                 onDisconnected = {
+                    syncRunner.onDisconnected()
                     notifications.onConnectionState(ConnectionState.Disconnected)
                     syncStateJob?.cancel()
                     syncStateJob = null

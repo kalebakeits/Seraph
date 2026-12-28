@@ -40,6 +40,7 @@ class ConnectionManager(
     private var deviceId: String = ""
     private var collectJob: Job? = null
     private var disconnectWatchJob: Job? = null
+    private var adapterWatchJob: Job? = null
 
     var commandChannel: CommandChannel? = null
         private set
@@ -58,13 +59,16 @@ class ConnectionManager(
         }
         deviceId = id
         scope.launch { connectInternal() }
-        scope.launch {
-            ble.adapterRestored.collect {
-                if (_connectionState.value !is ConnectionState.Connected) {
-                    log.i { "Bluetooth restored — retrying connection to $deviceId" }
-                    connectInternal()
+        if (adapterWatchJob?.isActive != true) {
+            adapterWatchJob =
+                scope.launch {
+                    ble.adapterRestored.collect {
+                        if (_connectionState.value !is ConnectionState.Connected) {
+                            log.i { "Bluetooth restored — retrying connection to $deviceId" }
+                            connectInternal()
+                        }
+                    }
                 }
-            }
         }
     }
 

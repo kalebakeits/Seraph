@@ -8,15 +8,12 @@ import com.seraph.native.db.R24Dao
 import com.seraph.native.db.SeraphDb
 import com.seraph.native.parsers.PacketRouter
 import com.seraph.native.protocol.Commands
-import com.seraph.native.protocol.Framing
-import com.seraph.native.protocol.PacketMetadata
-import com.seraph.native.protocol.PacketType
-import com.seraph.native.protocol.R24Packet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -50,9 +47,7 @@ class SyncRunner(
         private set
     lateinit var commandChannel: CommandChannel
         private set
-    private lateinit var packetRouter: PacketRouter
-    private var onRawHistoricalPacket: ((type: String, raw: ByteArray) -> Unit)? = null
-    private var onRealtimeHR: ((hr: Int) -> Unit)? = null
+    private lateinit var packetHandler: StrapPacketHandler
 
     // In-memory device state cache
     @Volatile var cachedBattery: Double? = null
@@ -66,7 +61,11 @@ class SyncRunner(
     private val _state = MutableStateFlow<SyncState>(SyncState.Idle)
     val state: StateFlow<SyncState> = _state.asStateFlow()
 
-    private val metadataChannel = Channel<PacketMetadata>(capacity = 32)
+    // Sync packets, in arrival order, for the one session running. Unlimited so a packet
+    // is never dropped; the session drains it as fast as packets come.
+    private val syncEvents = Channel<SyncEvent>(Channel.UNLIMITED)
+
+    @Volatile private var sessionOpen = false
 
     private val _deviceEvents = MutableSharedFlow<DeviceEvent>(extraBufferCapacity = 64)
     val deviceEvents: SharedFlow<DeviceEvent> = _deviceEvents.asSharedFlow()
@@ -78,8 +77,6 @@ class SyncRunner(
     val trimAcked: SharedFlow<Int> = _trimAcked.asSharedFlow()
 
     fun hasDevice(): Boolean = ::device.isInitialized
-
-    @Volatile private var activeSession: SyncSession? = null
 
     @Volatile private var syncJob: Job? = null
 
@@ -94,9 +91,18 @@ class SyncRunner(
     ) {
         this.device = device
         this.commandChannel = channel
-        this.packetRouter = router
-        this.onRawHistoricalPacket = onRawPacket
-        this.onRealtimeHR = onRealtimeHR
+        this.packetHandler =
+            StrapPacketHandler(
+                router = router,
+                onCommandResponse = channel::onCommandResponse,
+                onDeviceEvent = { _deviceEvents.tryEmit(it) },
+                onSyncEvent = { if (sessionOpen) syncEvents.trySend(it) },
+                onRealtimeHR = { hr ->
+                    _realtimeHR.tryEmit(hr)
+                    onRealtimeHR?.invoke(hr)
+                },
+                onRawHistoricalPacket = onRawPacket,
+            )
     }
 
     suspend fun onConnectReady(checkAlarm: suspend () -> Unit) {
@@ -130,79 +136,56 @@ class SyncRunner(
         }
     }
 
+    /**
+     * Handles one BLE notification. Never throws: a malformed packet is logged and dropped,
+     * because this runs in the notification collector and an exception there ends the app.
+     */
     fun onNotification(raw: ByteArray) {
-        if (raw.size < 5) {
-            log.w { "Packet too short (${raw.size}b)" }
-            return
-        }
-        val parsed = Framing.parsePacket(raw)
-        if (parsed.status == Framing.ParseStatus.CRC_FAILED) {
-            log.w { "CRC failure on incoming packet — requesting batch retry" }
-            activeSession?.markBatchCorrupt()
-            return
-        }
-        if (!parsed.valid || parsed.payload == null) {
-            log.w { "Frame invalid" }
-            return
-        }
-        val payload = parsed.payload
-        when (payload[0]) {
-            PacketType.COMMAND_RESPONSE -> {
-                if (payload.size >= 3) commandChannel.onCommandResponse(payload[2], raw)
-            }
-            PacketType.EVENT -> {
-                packetRouter.route(payload) ?: return
-                _deviceEvents.tryEmit(DeviceEvent(payload[2], payload))
-            }
-            PacketType.HISTORICAL_DATA -> {
-                val result = packetRouter.route(payload) ?: return
-                when (result.eventType) {
-                    "historicalR24Data" -> {
-                        result.rawPayload?.let { onRawHistoricalPacket?.invoke("R24", it) }
-                        scope.launch { activeSession?.onR24(result.data as R24Packet) }
-                    }
-                    "historicalR25Data" -> {
-                        result.rawPayload?.let { onRawHistoricalPacket?.invoke("R25", it) }
-                        activeSession?.onR25()
-                    }
-                }
-            }
-            PacketType.METADATA -> {
-                val result = packetRouter.route(payload) ?: return
-                val meta = result.data as? PacketMetadata ?: return
-                metadataChannel.trySend(meta)
-            }
-            PacketType.REALTIME_DATA -> {
-                if (payload.size >= 9) {
-                    val hr = payload[8].toInt() and 0xFF
-                    _realtimeHR.tryEmit(hr)
-                    onRealtimeHR?.invoke(hr)
-                }
-            }
-            else -> log.d { "Unhandled payload type 0x${payload[0].toInt().and(0xFF).toString(16)}" }
+        try {
+            packetHandler.handle(raw)
+        } catch (e: Exception) {
+            log.e(e) { "Dropped a packet that failed to parse (${raw.size}b)" }
         }
     }
 
+    /** The strap disconnected: ends a running sync now instead of at its timeout. */
+    fun onDisconnected() {
+        if (sessionOpen) syncEvents.trySend(SyncEvent.Disconnected)
+    }
+
+    /**
+     * Runs one sync, unless one is already running or no strap is attached. Returns when it
+     * has finished; never throws. [abortSync] cancels just the sync, not the caller.
+     */
     suspend fun requestSync(lastTrim: Int? = null) {
-        if (syncing || aggregationRunner.isRunning) {
-            log.d { "requestSync ignored — already syncing or aggregating" }
+        if (syncing || aggregationRunner.isRunning || !hasDevice()) {
+            log.d { "requestSync ignored — already syncing or aggregating, or no strap yet" }
             return
         }
-        syncJob = currentCoroutineContext()[Job]
         syncing = true
         val token = orchestrator.acquireToken()
         try {
+            coroutineScope { syncJob = launch { sync(lastTrim) } }
+        } finally {
+            syncJob = null
+            syncing = false
+            token.release()
+        }
+    }
+
+    private suspend fun sync(lastTrim: Int?) {
+        try {
             val nowSec = (Clock.System.now().toEpochMilliseconds() / 1000).toInt()
             device.setClock(nowSec)
-
             if (lastTrim != null) commandChannel.send(Commands.forceTrim(lastTrim))
 
             _state.value = SyncState.Syncing(0)
-            while (!metadataChannel.isEmpty) metadataChannel.tryReceive()
-
-            val granularityMs = r24Dao.loadGranularityMs(db)
-            val session = SyncSession(commandChannel, metadataChannel, r24Dao, aggregationRunner, scope, granularityMs)
-            activeSession = session
+            while (syncEvents.tryReceive().isSuccess) {
+                // Drop anything left over from an earlier sync.
+            }
+            sessionOpen = true
+            val batch = SyncBatch(r24Dao, r24Dao.loadGranularityMs(db))
+            val session = SyncSession(commandChannel, syncEvents, batch, aggregationRunner)
             val result =
                 session.run(
                     onBatchComplete = { packets, latestDate -> _state.value = SyncState.Syncing(packets, latestDate) },
@@ -215,9 +198,8 @@ class SyncRunner(
                         _trimAcked.tryEmit(trim)
                     },
                 )
-            activeSession = null
             log.i {
-                "Sync complete — ${result.dates.size} date(s): ${result.dates.sorted()}, " +
+                "Sync complete — ${result.dates.size} date(s): ${result.dates}, " +
                     "${result.closedActivityStartTs.size} closed activities, " +
                     "${result.newSleepStartTs.size} new sleep, lastTrim=${result.lastTrim}"
             }
@@ -232,13 +214,15 @@ class SyncRunner(
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            log.i { "Sync aborted" }
+            _state.value = SyncState.Error("Sync aborted")
+            throw e
         } catch (e: Exception) {
-            activeSession = null
             log.e(e) { "Sync error" }
             _state.value = SyncState.Error(e.message ?: "Sync error")
         } finally {
-            syncing = false
-            token.release()
+            sessionOpen = false
         }
     }
 
@@ -249,7 +233,6 @@ class SyncRunner(
         } catch (_: Exception) {
         }
         syncJob?.cancel()
-        syncJob = null
     }
 
     suspend fun forceTrim(trimValue: Int) {

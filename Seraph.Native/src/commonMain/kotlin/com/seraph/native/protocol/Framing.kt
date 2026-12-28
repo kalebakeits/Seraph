@@ -64,7 +64,7 @@ object Framing {
         val length = (data[1].toInt() and 0xFF) or ((data[2].toInt() and 0xFF) shl 8)
         val payloadLength = length - 4
 
-        if (data.size < 4 + payloadLength + 4) return ParsedPacket(ParseStatus.INVALID, null)
+        if (payloadLength < 1 || data.size < 4 + payloadLength + 4) return ParsedPacket(ParseStatus.INVALID, null)
 
         val payload = data.copyOfRange(4, 4 + payloadLength)
         val expectedCrc = crc32(payload)

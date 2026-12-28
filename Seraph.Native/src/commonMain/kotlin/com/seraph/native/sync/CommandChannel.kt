@@ -43,7 +43,8 @@ class CommandChannel(
     private val queue = mutableListOf<QueuedCommand>()
     private val queueLock = Mutex()
 
-    // One CompletableDeferred per pending command, keyed by command number byte
+    // One CompletableDeferred per pending command, keyed by command number byte. Written
+    // from the caller's thread, read from the notification thread: always under its lock.
     private val pending = mutableMapOf<Byte, CompletableDeferred<ByteArray>>()
 
     /**
@@ -101,11 +102,11 @@ class CommandChannel(
             }
         } else {
             log.d { "sendAndAwaitQueued: writing cmd $hex (no sync)" }
-            pending[cmdNum] = deferred
+            synchronized(pending) { pending[cmdNum] = deferred }
             try {
                 ble.write(data)
             } catch (e: Exception) {
-                pending.remove(cmdNum)
+                synchronized(pending) { pending.remove(cmdNum) }
                 throw e
             }
         }
@@ -116,7 +117,7 @@ class CommandChannel(
             log.w { "Command $hex failed: ${e.message}" }
             throw e
         } finally {
-            pending.remove(cmdNum)
+            synchronized(pending) { pending.remove(cmdNum) }
         }
     }
 
@@ -164,7 +165,7 @@ class CommandChannel(
                 if (cmd.cmdNum != null && cmd.deferred != null) {
                     val hex = "0x${cmd.cmdNum.toInt().and(0xFF).toString(16).padStart(2, '0')}"
                     log.d { "Flush: writing cmd $hex and waiting for response" }
-                    pending[cmd.cmdNum] = cmd.deferred
+                    synchronized(pending) { pending[cmd.cmdNum] = cmd.deferred }
                     ble.write(cmd.data)
                 } else {
                     log.d { "Flush: writing ${cmd.data.size}b fire-and-forget" }
@@ -183,7 +184,7 @@ class CommandChannel(
         raw: ByteArray,
     ) {
         val hex = "0x${cmdNum.toInt().and(0xFF).toString(16).padStart(2, '0')}"
-        val matched = pending[cmdNum]
+        val matched = synchronized(pending) { pending[cmdNum] }
         if (matched != null) {
             log.d { "Response matched for cmd $hex (${raw.size}b)" }
             matched.complete(raw)
