@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import { View, StyleSheet } from 'react-native';
-import { Canvas, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Path, Skia, type SkPath } from '@shopify/react-native-skia';
 import { useTranslation } from 'react-i18next';
 import { SafeText } from '../../../../components/common/SafeText';
 import { Section } from '../../../../components/common/Section';
@@ -116,14 +116,13 @@ export const StressTimelineCard: React.FC<Props> = ({ selectedDate }) => {
     return segments
       .map(seg => {
         if (seg.points.length < 2) return null;
-        const path = Skia.Path.Make();
-        path.moveTo(seg.points[0].x, seg.points[0].y);
+        const builder = Skia.PathBuilder.Make().moveTo(seg.points[0].x, seg.points[0].y);
         for (let i = 1; i < seg.points.length; i++) {
-          path.lineTo(seg.points[i].x, seg.points[i].y);
+          builder.lineTo(seg.points[i].x, seg.points[i].y);
         }
-        return { path, color: seg.color };
+        return { path: builder.detach(), color: seg.color };
       })
-      .filter((s): s is { path: ReturnType<typeof Skia.Path.Make>; color: string } => s !== null);
+      .filter((s): s is { path: SkPath; color: string } => s !== null);
   }, [windows, overlays, baseline, chartW, chartH, theme]);
 
   if (windows.length === 0) return null;

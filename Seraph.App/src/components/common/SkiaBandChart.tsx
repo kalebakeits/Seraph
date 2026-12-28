@@ -94,11 +94,8 @@ export const SkiaBandChart: React.FC<SkiaBandChartProps> = ({
   const { linePath, bandPath } = useMemo(() => {
     if (data.length === 0 || chartWidth <= 0) return { linePath: null, bandPath: null };
 
-    const line = Skia.Path.Make();
-    const band = Skia.Path.Make();
-
     // Band: trace upper edge forward, then lower edge backward
-    band.moveTo(toX(0), toY(data[0].upper));
+    const band = Skia.PathBuilder.Make().moveTo(toX(0), toY(data[0].upper));
     for (let i = 1; i < data.length; i++) {
       band.lineTo(toX(i), toY(data[i].upper));
     }
@@ -108,12 +105,12 @@ export const SkiaBandChart: React.FC<SkiaBandChartProps> = ({
     band.close();
 
     // Line: the actual values
-    line.moveTo(toX(0), toY(data[0].value));
+    const line = Skia.PathBuilder.Make().moveTo(toX(0), toY(data[0].value));
     for (let i = 1; i < data.length; i++) {
       line.lineTo(toX(i), toY(data[i].value));
     }
 
-    return { linePath: line, bandPath: band };
+    return { linePath: line.detach(), bandPath: band.detach() };
   }, [data, chartWidth, toX, toY]);
 
   const xToIndex = useCallback(
@@ -203,10 +200,9 @@ export const SkiaBandChart: React.FC<SkiaBandChartProps> = ({
             {data.length > 1 && (
               <Path
                 path={(() => {
-                  const p = Skia.Path.Make();
-                  p.moveTo(toX(0), toY(data[0].upper));
+                  const p = Skia.PathBuilder.Make().moveTo(toX(0), toY(data[0].upper));
                   for (let i = 1; i < data.length; i++) p.lineTo(toX(i), toY(data[i].upper));
-                  return p;
+                  return p.detach();
                 })()}
                 color={bandColor}
                 style="stroke"
@@ -221,10 +217,9 @@ export const SkiaBandChart: React.FC<SkiaBandChartProps> = ({
             {data.length > 1 && (
               <Path
                 path={(() => {
-                  const p = Skia.Path.Make();
-                  p.moveTo(toX(0), toY(data[0].lower));
+                  const p = Skia.PathBuilder.Make().moveTo(toX(0), toY(data[0].lower));
                   for (let i = 1; i < data.length; i++) p.lineTo(toX(i), toY(data[i].lower));
-                  return p;
+                  return p.detach();
                 })()}
                 color={bandColor}
                 style="stroke"

@@ -109,10 +109,9 @@ export const SkiaDualAxisChart: React.FC<SkiaDualAxisChartProps> = ({
         )
         .filter((p): p is { x: number; y: number } => p !== null);
       if (pts.length === 0) return null;
-      const path = Skia.Path.Make();
-      path.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) path.lineTo(pts[i].x, pts[i].y);
-      return path;
+      const builder = Skia.PathBuilder.Make().moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) builder.lineTo(pts[i].x, pts[i].y);
+      return builder.detach();
     },
     [containerWidth, toX, toY],
   );

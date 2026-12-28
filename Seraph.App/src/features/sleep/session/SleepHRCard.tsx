@@ -93,19 +93,19 @@ export const SleepHRCard: React.FC<Props> = ({ hrPoints, awakeRuns, avgHr }) => 
 
   const linePath = useMemo(() => {
     if (hrPoints.length < 2 || chartWidth <= 0) return null;
-    const p = Skia.Path.Make();
+    const p = Skia.PathBuilder.Make();
     hrPoints.forEach((pt, i) => {
       const x = toXByIndex(i);
       const y = toY(pt.hr);
       if (i === 0) p.moveTo(x, y);
       else p.lineTo(x, y);
     });
-    return p;
+    return p.detach();
   }, [hrPoints, chartWidth, toXByIndex, toY]);
 
   const areaPath = useMemo(() => {
     if (hrPoints.length < 2 || chartWidth <= 0) return null;
-    const p = Skia.Path.Make();
+    const p = Skia.PathBuilder.Make();
     const bottom = PADDING_TOP + chartHeight;
     hrPoints.forEach((pt, i) => {
       const x = toXByIndex(i);
@@ -116,16 +116,16 @@ export const SleepHRCard: React.FC<Props> = ({ hrPoints, awakeRuns, avgHr }) => 
     p.lineTo(toXByIndex(hrPoints.length - 1), bottom);
     p.lineTo(toXByIndex(0), bottom);
     p.close();
-    return p;
+    return p.detach();
   }, [hrPoints, chartWidth, chartHeight, toXByIndex, toY]);
 
   const avgPath = useMemo(() => {
     if (avgHr == null || chartWidth <= 0) return null;
-    const p = Skia.Path.Make();
     const y = toY(avgHr);
-    p.moveTo(Y_AXIS_WIDTH, y);
-    p.lineTo(Y_AXIS_WIDTH + chartWidth, y);
-    return p;
+    return Skia.PathBuilder.Make()
+      .moveTo(Y_AXIS_WIDTH, y)
+      .lineTo(Y_AXIS_WIDTH + chartWidth, y)
+      .detach();
   }, [avgHr, chartWidth, toY]);
 
   const xToIndex = useCallback(

@@ -11,20 +11,20 @@ const R = 38;
 const STROKE = 8;
 
 function makeArc(startRatio: number, endRatio: number) {
-  const path = Skia.Path.Make();
   const startDeg = ratioToSkiaDeg(startRatio);
   const sweepDeg = ratioToSkiaDeg(endRatio) - startDeg;
-  path.addArc({ x: CX - R, y: CY - R, width: R * 2, height: R * 2 }, startDeg, sweepDeg);
-  return path;
+  return Skia.PathBuilder.Make()
+    .addArc({ x: CX - R, y: CY - R, width: R * 2, height: R * 2 }, startDeg, sweepDeg)
+    .detach();
 }
 
 function makeNeedle(ratio: number) {
   const deg = ratioToSkiaDeg(ratio);
   const rad = (deg * Math.PI) / 180;
-  const path = Skia.Path.Make();
-  path.moveTo(CX + 6 * Math.cos(rad), CY + 6 * Math.sin(rad));
-  path.lineTo(CX + (R - 4) * Math.cos(rad), CY + (R - 4) * Math.sin(rad));
-  return path;
+  return Skia.PathBuilder.Make()
+    .moveTo(CX + 6 * Math.cos(rad), CY + 6 * Math.sin(rad))
+    .lineTo(CX + (R - 4) * Math.cos(rad), CY + (R - 4) * Math.sin(rad))
+    .detach();
 }
 
 interface Props {

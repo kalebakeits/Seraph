@@ -125,13 +125,10 @@ export const SkiaLineChart: React.FC<SkiaLineChartProps> = ({
   const { linePath, areaPath } = useMemo(() => {
     if (data.length === 0 || chartWidth <= 0) return { linePath: null, areaPath: null };
 
-    const line = Skia.Path.Make();
-    const area = Skia.Path.Make();
-
     const points = data.map((d, i) => ({ x: toX(i), y: toY(d.value) }));
 
-    line.moveTo(points[0].x, points[0].y);
-    area.moveTo(points[0].x, points[0].y);
+    const line = Skia.PathBuilder.Make().moveTo(points[0].x, points[0].y);
+    const area = Skia.PathBuilder.Make().moveTo(points[0].x, points[0].y);
     for (let i = 1; i < points.length; i++) {
       line.lineTo(points[i].x, points[i].y);
       area.lineTo(points[i].x, points[i].y);
@@ -142,7 +139,7 @@ export const SkiaLineChart: React.FC<SkiaLineChartProps> = ({
     area.lineTo(points[0].x, bottom);
     area.close();
 
-    return { linePath: line, areaPath: area };
+    return { linePath: line.detach(), areaPath: area.detach() };
   }, [data, chartWidth, chartHeight, toX, toY]);
 
   const xToIndex = useCallback(
@@ -237,12 +234,10 @@ export const SkiaLineChart: React.FC<SkiaLineChartProps> = ({
                   opacity={highlightBand.opacity ?? 0.1}
                 />
                 <Path
-                  path={(() => {
-                    const p = Skia.Path.Make();
-                    p.moveTo(Y_AXIS_WIDTH, toY(highlightBand.to));
-                    p.lineTo(containerWidth - PADDING_RIGHT, toY(highlightBand.to));
-                    return p;
-                  })()}
+                  path={Skia.PathBuilder.Make()
+                    .moveTo(Y_AXIS_WIDTH, toY(highlightBand.to))
+                    .lineTo(containerWidth - PADDING_RIGHT, toY(highlightBand.to))
+                    .detach()}
                   color={highlightBand.color}
                   style="stroke"
                   strokeWidth={1}
@@ -251,12 +246,10 @@ export const SkiaLineChart: React.FC<SkiaLineChartProps> = ({
                   <DashPathEffect intervals={[4, 4]} />
                 </Path>
                 <Path
-                  path={(() => {
-                    const p = Skia.Path.Make();
-                    p.moveTo(Y_AXIS_WIDTH, toY(highlightBand.from));
-                    p.lineTo(containerWidth - PADDING_RIGHT, toY(highlightBand.from));
-                    return p;
-                  })()}
+                  path={Skia.PathBuilder.Make()
+                    .moveTo(Y_AXIS_WIDTH, toY(highlightBand.from))
+                    .lineTo(containerWidth - PADDING_RIGHT, toY(highlightBand.from))
+                    .detach()}
                   color={highlightBand.color}
                   style="stroke"
                   strokeWidth={1}
@@ -270,13 +263,10 @@ export const SkiaLineChart: React.FC<SkiaLineChartProps> = ({
             {/* Reference line */}
             {referenceLine && (
               <Path
-                path={(() => {
-                  const p = Skia.Path.Make();
-                  const y = toY(referenceLine.value);
-                  p.moveTo(Y_AXIS_WIDTH, y);
-                  p.lineTo(containerWidth - PADDING_RIGHT, y);
-                  return p;
-                })()}
+                path={Skia.PathBuilder.Make()
+                  .moveTo(Y_AXIS_WIDTH, toY(referenceLine.value))
+                  .lineTo(containerWidth - PADDING_RIGHT, toY(referenceLine.value))
+                  .detach()}
                 color={referenceLine.color}
                 style="stroke"
                 strokeWidth={1}

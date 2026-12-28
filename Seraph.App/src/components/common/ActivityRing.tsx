@@ -43,18 +43,18 @@ export const ActivityRing: React.FC<ActivityRingProps> = ({
   const progressAngle = progress * 360;
 
   const createArc = (startAngle: number, endAngle: number) => {
-    const path = Skia.Path.Make();
-    path.addArc(
-      {
-        x: center - radius,
-        y: center - radius,
-        width: radius * 2,
-        height: radius * 2,
-      },
-      startAngle - 90,
-      endAngle - startAngle,
-    );
-    return path;
+    return Skia.PathBuilder.Make()
+      .addArc(
+        {
+          x: center - radius,
+          y: center - radius,
+          width: radius * 2,
+          height: radius * 2,
+        },
+        startAngle - 90,
+        endAngle - startAngle,
+      )
+      .detach();
   };
 
   const backgroundPath = createArc(0, 360);
@@ -68,10 +68,10 @@ export const ActivityRing: React.FC<ActivityRingProps> = ({
           const angleRad = (angleDeg * Math.PI) / 180;
           const inner = radius - strokeWidth / 2;
           const outer = radius + strokeWidth / 2;
-          const path = Skia.Path.Make();
-          path.moveTo(center + inner * Math.cos(angleRad), center + inner * Math.sin(angleRad));
-          path.lineTo(center + outer * Math.cos(angleRad), center + outer * Math.sin(angleRad));
-          return path;
+          return Skia.PathBuilder.Make()
+            .moveTo(center + inner * Math.cos(angleRad), center + inner * Math.sin(angleRad))
+            .lineTo(center + outer * Math.cos(angleRad), center + outer * Math.sin(angleRad))
+            .detach();
         })()
       : null;
 

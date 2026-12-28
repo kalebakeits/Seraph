@@ -1,7 +1,16 @@
 import React, { useMemo, useState, useCallback } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import { View, StyleSheet } from 'react-native';
-import { Canvas, Path, Skia, Line, vec, Circle, DashPathEffect } from '@shopify/react-native-skia';
+import {
+  Canvas,
+  Path,
+  Skia,
+  Line,
+  vec,
+  Circle,
+  DashPathEffect,
+  type SkPath,
+} from '@shopify/react-native-skia';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-worklets';
 import { SafeText } from './SafeText';
@@ -99,8 +108,8 @@ export const SkiaHRChart: React.FC<SkiaHRChartProps> = ({
   const zonePaths = useMemo(() => {
     if (data.length < 2 || chartWidth <= 0) return null;
 
-    const segments: { color: string; path: ReturnType<typeof Skia.Path.Make> }[] = [];
-    const areaFills: { color: string; path: ReturnType<typeof Skia.Path.Make> }[] = [];
+    const segments: { color: string; path: SkPath }[] = [];
+    const areaFills: { color: string; path: SkPath }[] = [];
     const bottom = PADDING_TOP + chartHeight;
 
     for (let i = 0; i < data.length - 1; i++) {
@@ -114,17 +123,16 @@ export const SkiaHRChart: React.FC<SkiaHRChartProps> = ({
 
       const c = zoneColor(zone, resolvedFallbackColor, theme);
 
-      const seg = Skia.Path.Make();
-      seg.moveTo(x1, y1);
-      seg.lineTo(x2, y2);
+      const seg = Skia.PathBuilder.Make().moveTo(x1, y1).lineTo(x2, y2).detach();
       segments.push({ color: c, path: seg });
 
-      const area = Skia.Path.Make();
-      area.moveTo(x1, y1);
-      area.lineTo(x2, y2);
-      area.lineTo(x2, bottom);
-      area.lineTo(x1, bottom);
-      area.close();
+      const area = Skia.PathBuilder.Make()
+        .moveTo(x1, y1)
+        .lineTo(x2, y2)
+        .lineTo(x2, bottom)
+        .lineTo(x1, bottom)
+        .close()
+        .detach();
       areaFills.push({ color: c, path: area });
     }
 
@@ -134,11 +142,11 @@ export const SkiaHRChart: React.FC<SkiaHRChartProps> = ({
   // Avg HR reference line
   const avgPath = useMemo(() => {
     if (avgHr == null || chartWidth <= 0) return null;
-    const p = Skia.Path.Make();
     const y = toY(avgHr);
-    p.moveTo(Y_AXIS_WIDTH, y);
-    p.lineTo(Y_AXIS_WIDTH + chartWidth, y);
-    return p;
+    return Skia.PathBuilder.Make()
+      .moveTo(Y_AXIS_WIDTH, y)
+      .lineTo(Y_AXIS_WIDTH + chartWidth, y)
+      .detach();
   }, [avgHr, chartWidth, toY]);
 
   const xToIndex = useCallback(
