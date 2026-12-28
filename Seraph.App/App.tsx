@@ -15,7 +15,7 @@ import { useAutoConnect } from './src/hooks/useAutoConnect';
 import { initDb, appParametersRepository } from './src/services/database/drizzle';
 import { seedHabitsIfNeeded } from './src/features/habits/utils/seedHabits';
 import { useDeviceInit } from './src/hooks/useDeviceInit';
-import { useSyncState } from './src/hooks/useSyncState';
+import { useRefreshOnSyncComplete } from './src/hooks/useRefreshOnSyncComplete';
 import { useNotificationPermission } from './src/hooks/useNotificationPermission';
 import { InAppBanner } from './src/components/common/InAppBanner';
 import { OnboardingScreen } from './src/features/onboarding/OnboardingScreen';
@@ -56,7 +56,7 @@ const queryClient = new QueryClient({
 function AppContent() {
   useAutoConnect();
   useDeviceInit();
-  useSyncState();
+  useRefreshOnSyncComplete();
   useNotificationPermission();
   const { themeName } = useTheme();
   const systemScheme = useColorScheme();

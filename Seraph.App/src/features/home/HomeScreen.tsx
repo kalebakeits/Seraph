@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useShallow } from 'zustand/react/shallow';
 import { OverviewTab } from './overview/OverviewTab';
 import { HomeHeader } from './components/HomeHeader';
 import { CalendarModal } from './components/CalendarModal';
@@ -19,7 +20,15 @@ type HomeScreenNavigationProp = NativeStackNavigationProp<HomeStackParamList, 'H
 
 export const HomeScreen: React.FC = () => {
   const navigation = useNavigation<HomeScreenNavigationProp>();
-  const { isConnected, isConnecting, isSyncing, isAggregating, battery } = useDeviceStore();
+  const { isConnected, isConnecting, isSyncing, isAggregating, battery } = useDeviceStore(
+    useShallow(s => ({
+      isConnected: s.isConnected,
+      isConnecting: s.isConnecting,
+      isSyncing: s.isSyncing,
+      isAggregating: s.isAggregating,
+      battery: s.battery,
+    })),
+  );
   const lastSynced = useLastSynced();
   const unreadCount = useUnreadCount();
   const { napState } = useNapState();
